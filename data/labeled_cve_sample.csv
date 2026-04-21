@@ -1,0 +1,51 @@
+description,label
+"A crafted request triggers remote code execution through unsafe deserialization in the API endpoint.",RCE
+"Buffer overflow in image parser allows unauthenticated attacker to execute arbitrary code remotely.",RCE
+"Improper input validation in RPC service leads to command injection and remote code execution.",RCE
+"Heap corruption in network daemon can be exploited for arbitrary code execution.",RCE
+"Use-after-free in browser component enables remote code execution with user interaction.",RCE
+"Stack-based overflow in file upload handler allows attacker to run code on the server.",RCE
+"Template injection vulnerability permits attackers to execute shell commands remotely.",RCE
+"Insecure plugin loading enables execution of arbitrary binaries from a remote share.",RCE
+"Deserialization flaw in Java endpoint may result in full remote code execution.",RCE
+"Integer overflow in decoder leads to memory corruption and possible RCE.",RCE
+"Unsanitized SQL query in login form allows SQL injection to bypass authentication.",SQLi
+"The report parameter is concatenated into SQL statement, enabling UNION-based SQL injection.",SQLi
+"Blind SQL injection exists in search endpoint due to improper escaping of user input.",SQLi
+"Stored procedure call uses untrusted input and is vulnerable to SQL injection.",SQLi
+"Authentication API fails to parameterize query, allowing boolean-based SQL injection.",SQLi
+"Database error messages reveal injectable query in account recovery page.",SQLi
+"Time-based SQL injection in filtering feature can dump sensitive records.",SQLi
+"Order by clause is attacker controlled, resulting in exploitable SQL injection.",SQLi
+"Product id parameter is directly inserted into SQL command and can be injected.",SQLi
+"Improper ORM usage allows attackers to alter SQL logic via crafted payloads.",SQLi
+"Reflected cross-site scripting in error page allows execution of attacker-supplied JavaScript.",XSS
+"Stored XSS in comment field executes script in victims browser sessions.",XSS
+"DOM-based XSS occurs when hash fragment is written to innerHTML without sanitization.",XSS
+"Search endpoint reflects payload and enables cross-site scripting attacks.",XSS
+"Missing output encoding in profile page leads to persistent XSS.",XSS
+"User display name is rendered unsafely and permits script injection.",XSS
+"Admin console has client-side templating flaw causing DOM XSS.",XSS
+"Markdown renderer fails to strip script tags, allowing stored XSS.",XSS
+"Cross-site scripting possible via crafted URL parameter in redirect page.",XSS
+"Input sanitization bypass in rich text editor results in JavaScript execution.",XSS
+"Local service runs with SYSTEM privileges and allows low user to elevate privileges.",PrivEsc
+"Incorrect file permissions on sudo helper enable privilege escalation to root.",PrivEsc
+"Kernel race condition permits local attacker to gain elevated privileges.",PrivEsc
+"Setuid binary mishandles environment variables leading to privilege escalation.",PrivEsc
+"Weak ACL on service pipe allows unprivileged user to obtain admin rights.",PrivEsc
+"Privilege check bypass in management daemon grants root shell.",PrivEsc
+"Improper authorization in control panel lets normal user execute admin actions.",PrivEsc
+"Token validation flaw enables escalation from guest to administrator.",PrivEsc
+"Container escape vulnerability permits host privilege escalation.",PrivEsc
+"Windows driver bug allows local attackers to escalate to SYSTEM.",PrivEsc
+"Malformed packet flood can exhaust CPU resources and trigger denial of service.",DDoS
+"Network appliance crashes under high-rate SYN traffic resulting in service disruption.",DDoS
+"Algorithmic complexity issue allows remote attacker to cause denial of service.",DDoS
+"Repeated TLS handshake requests consume memory and lead to DoS condition.",DDoS
+"Unauthenticated request loop triggers infinite processing and service outage.",DDoS
+"HTTP/2 stream abuse causes resource exhaustion and denial of service.",DDoS
+"Large compression bomb input can crash parser and make service unavailable.",DDoS
+"Rate limiting bypass enables attacker to overwhelm backend and deny service.",DDoS
+"Recursive parser flaw allows crafted payload to trigger stack exhaustion DoS.",DDoS
+"Insufficient throttling in authentication endpoint allows request flooding attacks.",DDoS
