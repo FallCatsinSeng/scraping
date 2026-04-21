@@ -1,4 +1,25 @@
-/bin/
-/models/
+# Python
+.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Build artifacts
+/bin/
+
+# Model artifacts
+/models/
+*.joblib
+
+# Generated data (keep curated sample CSV tracked)
+/data/nvd_raw.jsonl
+/data/nvd_weak_labeled.csv
+/data/.~lock.*
+
+# Generated reports
+/reports/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

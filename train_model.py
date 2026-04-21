@@ -9,11 +9,12 @@ import json
 import pathlib
 import sys
 from collections import Counter
-from typing import List, Tuple
+from datetime import datetime, timezone
+from typing import Dict, List, Tuple
 
 import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics import classification_report
+from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
@@ -50,6 +51,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--random-state", type=int, default=42)
     parser.add_argument("--max-features", type=int, default=40000)
+    parser.add_argument(
+        "--report-dir",
+        default="reports/training_latest",
+        help="Folder output artefak evaluasi (JSON/CSV/chart)",
+    )
+    parser.add_argument(
+        "--skip-charts",
+        action="store_true",
+        help="Skip pembuatan PNG chart evaluasi",
+    )
     return parser.parse_args()
 
 
@@ -138,6 +149,155 @@ def build_pipeline(max_features: int) -> Pipeline:
     )
 
 
+def write_per_label_metrics_csv(
+    report_dict: Dict[str, object], labels: List[str], out_path: pathlib.Path
+) -> None:
+    with out_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["label", "precision", "recall", "f1_score", "support"],
+        )
+        writer.writeheader()
+        for label in labels:
+            row = report_dict.get(label, {})
+            if not isinstance(row, dict):
+                row = {}
+            writer.writerow(
+                {
+                    "label": label,
+                    "precision": float(row.get("precision", 0.0)),
+                    "recall": float(row.get("recall", 0.0)),
+                    "f1_score": float(row.get("f1-score", 0.0)),
+                    "support": int(row.get("support", 0)),
+                }
+            )
+
+
+def write_confusion_matrix_csv(
+    matrix: List[List[int]], labels: List[str], out_path: pathlib.Path
+) -> None:
+    with out_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["actual/predicted", *labels])
+        for label, row in zip(labels, matrix):
+            writer.writerow([label, *row])
+
+
+def save_charts(
+    report_dict: Dict[str, object],
+    labels: List[str],
+    matrix: List[List[int]],
+    report_dir: pathlib.Path,
+) -> None:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import numpy as np
+    except Exception as exc:
+        print(f"warning: chart gagal dibuat ({exc})", file=sys.stderr)
+        return
+
+    cm = np.array(matrix)
+
+    fig_cm, ax_cm = plt.subplots(figsize=(8, 6))
+    im = ax_cm.imshow(cm, interpolation="nearest", cmap="Blues")
+    fig_cm.colorbar(im, ax=ax_cm)
+    ax_cm.set_title("Confusion Matrix")
+    ax_cm.set_xlabel("Predicted")
+    ax_cm.set_ylabel("Actual")
+    ax_cm.set_xticks(np.arange(len(labels)))
+    ax_cm.set_yticks(np.arange(len(labels)))
+    ax_cm.set_xticklabels(labels, rotation=30, ha="right")
+    ax_cm.set_yticklabels(labels)
+
+    threshold = cm.max() / 2.0 if cm.size else 0.0
+    for i in range(cm.shape[0]):
+        for j in range(cm.shape[1]):
+            color = "white" if cm[i, j] > threshold else "black"
+            ax_cm.text(j, i, str(cm[i, j]), ha="center", va="center", color=color)
+
+    fig_cm.tight_layout()
+    fig_cm.savefig(report_dir / "confusion_matrix.png", dpi=180)
+    plt.close(fig_cm)
+
+    precisions = []
+    recalls = []
+    f1_scores = []
+    for label in labels:
+        row = report_dict.get(label, {})
+        if not isinstance(row, dict):
+            row = {}
+        precisions.append(float(row.get("precision", 0.0)))
+        recalls.append(float(row.get("recall", 0.0)))
+        f1_scores.append(float(row.get("f1-score", 0.0)))
+
+    x = np.arange(len(labels))
+    width = 0.25
+
+    fig_bar, ax_bar = plt.subplots(figsize=(10, 6))
+    ax_bar.bar(x - width, precisions, width=width, label="Precision")
+    ax_bar.bar(x, recalls, width=width, label="Recall")
+    ax_bar.bar(x + width, f1_scores, width=width, label="F1")
+    ax_bar.set_ylim(0, 1.05)
+    ax_bar.set_title("Per-Label Metrics")
+    ax_bar.set_ylabel("Score")
+    ax_bar.set_xlabel("Label")
+    ax_bar.set_xticks(x)
+    ax_bar.set_xticklabels(labels, rotation=30, ha="right")
+    ax_bar.legend()
+    fig_bar.tight_layout()
+    fig_bar.savefig(report_dir / "per_label_metrics.png", dpi=180)
+    plt.close(fig_bar)
+
+
+def write_summary_json(
+    *,
+    out_path: pathlib.Path,
+    dataset_path: pathlib.Path,
+    model_out_path: pathlib.Path,
+    total_samples: int,
+    train_samples: int,
+    eval_samples: int,
+    eval_split_name: str,
+    labels: List[str],
+    report_dict: Dict[str, object],
+) -> None:
+    macro_avg = report_dict.get("macro avg", {})
+    weighted_avg = report_dict.get("weighted avg", {})
+
+    def metric(d: object, key: str) -> float:
+        if isinstance(d, dict):
+            return float(d.get(key, 0.0))
+        return 0.0
+
+    summary = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "dataset": str(dataset_path),
+        "model_path": str(model_out_path),
+        "total_samples": total_samples,
+        "train_samples": train_samples,
+        "eval_samples": eval_samples,
+        "eval_split": eval_split_name,
+        "labels": labels,
+        "accuracy": float(report_dict.get("accuracy", 0.0)),
+        "macro_avg": {
+            "precision": metric(macro_avg, "precision"),
+            "recall": metric(macro_avg, "recall"),
+            "f1_score": metric(macro_avg, "f1-score"),
+        },
+        "weighted_avg": {
+            "precision": metric(weighted_avg, "precision"),
+            "recall": metric(weighted_avg, "recall"),
+            "f1_score": metric(weighted_avg, "f1-score"),
+        },
+    }
+
+    with out_path.open("w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2)
+
+
 def main() -> int:
     args = parse_args()
     dataset_path = pathlib.Path(args.dataset)
@@ -168,32 +328,66 @@ def main() -> int:
     do_split = args.test_size > 0
     if do_split:
         stratify = y if can_stratify(y, args.test_size) else None
-        X_train, X_test, y_train, y_test = train_test_split(
+        X_train, X_eval, y_train, y_eval = train_test_split(
             X,
             y,
             test_size=args.test_size,
             random_state=args.random_state,
             stratify=stratify,
         )
+        eval_name = "holdout_test"
     else:
         X_train, y_train = X, y
-        X_test, y_test = [], []
+        X_eval, y_eval = X_train, y_train
+        eval_name = "train"
 
     model.fit(X_train, y_train)
 
-    if X_test:
-        y_pred = model.predict(X_test)
-        print("\n=== Evaluation (holdout test) ===")
-        print(classification_report(y_test, y_pred, digits=3, zero_division=0))
-    else:
-        y_pred = model.predict(X_train)
-        print("\n=== Evaluation (train set) ===")
-        print(classification_report(y_train, y_pred, digits=3, zero_division=0))
+    y_pred = model.predict(X_eval)
+    text_report = classification_report(y_eval, y_pred, digits=3, zero_division=0)
+    report_dict: Dict[str, object] = classification_report(
+        y_eval,
+        y_pred,
+        output_dict=True,
+        zero_division=0,
+    )
+
+    print(f"\n=== Evaluation ({eval_name}) ===")
+    print(text_report)
 
     out_path = pathlib.Path(args.model_out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, out_path)
     print(f"Model disimpan ke: {out_path}")
+
+    labels = [str(x) for x in model.named_steps["clf"].classes_.tolist()]
+    cm = confusion_matrix(y_eval, y_pred, labels=labels)
+
+    report_dir = pathlib.Path(args.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+
+    per_label_csv = report_dir / "per_label_metrics.csv"
+    confusion_csv = report_dir / "confusion_matrix.csv"
+    summary_json = report_dir / "summary.json"
+
+    write_per_label_metrics_csv(report_dict, labels, per_label_csv)
+    write_confusion_matrix_csv(cm.tolist(), labels, confusion_csv)
+    write_summary_json(
+        out_path=summary_json,
+        dataset_path=dataset_path,
+        model_out_path=out_path,
+        total_samples=len(X),
+        train_samples=len(X_train),
+        eval_samples=len(X_eval),
+        eval_split_name=eval_name,
+        labels=labels,
+        report_dict=report_dict,
+    )
+
+    if not args.skip_charts:
+        save_charts(report_dict, labels, cm.tolist(), report_dir)
+
+    print(f"Training report tersimpan di: {report_dir}")
     return 0
 
 

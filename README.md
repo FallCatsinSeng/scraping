@@ -42,8 +42,19 @@ Script di atas melakukan:
 - build scraper Go
 - scrape NVD langsung
 - auto-label dataset hasil scraping
-- train model
+- train model + simpan artefak evaluasi (confusion matrix, per-label metrics)
 - jalankan demo inferensi di terminal
+- simpan hasil inferensi demo ke CSV/JSONL
+
+## Output Report Otomatis
+Setiap eksekusi `run_pipeline.sh` membuat folder report baru:
+- `reports/<RUN_ID>/training/summary.json`
+- `reports/<RUN_ID>/training/per_label_metrics.csv`
+- `reports/<RUN_ID>/training/confusion_matrix.csv`
+- `reports/<RUN_ID>/training/confusion_matrix.png`
+- `reports/<RUN_ID>/training/per_label_metrics.png`
+- `reports/<RUN_ID>/demo/predictions.csv`
+- `reports/<RUN_ID>/demo/predictions.jsonl`
 
 ## Train Model
 ```bash
@@ -62,7 +73,13 @@ chmod +x go-cve-scraper
 ## Demo Pipeline (Unix Pipe)
 ```bash
 ./go-cve-scraper --limit 100 \
-  | .venv/bin/python classifier.py --model models/cve_attack_vector.joblib --format table
+  | .venv/bin/python classifier.py \
+      --model models/cve_attack_vector.joblib \
+      --format table \
+      --min-margin 0.20 \
+      --review-label REVIEW \
+      --save-csv reports/manual_predictions.csv \
+      --save-jsonl reports/manual_predictions.jsonl
 ```
 
 ## Output JSONL (untuk integrasi lain)
@@ -78,11 +95,18 @@ chmod +x go-cve-scraper
 - `--latest`: jika `true` (default), scraper memulai dari CVE terbaru.
 - `--api-key`: API key NVD (opsional, bisa pakai env `NVD_API_KEY`).
 - `--delay`: jeda antar request (default `700ms`).
+- `--page-size`: jumlah item per request (default `200`).
+- `--request-timeout`: timeout HTTP per request (default `60s`).
+- `--max-retries`: retry per request saat timeout/429/5xx.
 
 ### Classifier Python
 - `--model`: path model `.joblib`.
 - `--format`: `table` atau `jsonl`.
 - `--input-format`: `auto`, `jsonl`, `text`.
+- `--min-margin`: threshold confidence, di bawah nilai ini jadi `REVIEW`.
+- `--review-label`: custom label low-confidence (default `REVIEW`).
+- `--save-csv`: simpan hasil inferensi ke CSV.
+- `--save-jsonl`: simpan hasil inferensi ke JSONL.
 
 ## Catatan
 - Dataset contoh di `data/labeled_cve_sample.csv` adalah data bootstrap untuk demo kelas.

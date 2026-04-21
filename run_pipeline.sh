@@ -15,6 +15,9 @@ SCRAPE_RETRIES=5
 SCRAPE_BACKOFF="2s"
 SCRAPE_DELAY="900ms"
 SCRAPE_ATTEMPTS=3
+MIN_MARGIN=0.20
+REVIEW_LABEL="REVIEW"
+REPORTS_ROOT="reports"
 SKIP_INSTALL=0
 
 while [[ $# -gt 0 ]]; do
@@ -55,6 +58,18 @@ while [[ $# -gt 0 ]]; do
       SCRAPE_ATTEMPTS="$2"
       shift 2
       ;;
+    --min-margin)
+      MIN_MARGIN="$2"
+      shift 2
+      ;;
+    --review-label)
+      REVIEW_LABEL="$2"
+      shift 2
+      ;;
+    --reports-root)
+      REPORTS_ROOT="$2"
+      shift 2
+      ;;
     --skip-install)
       SKIP_INSTALL=1
       shift
@@ -73,6 +88,9 @@ Options:
   --scrape-timeout D  Timeout request NVD, contoh 90s (default: 90s)
   --scrape-retries N  Retry per request NVD (default: 5)
   --scrape-attempts N Retry step scraping di script (default: 3)
+  --min-margin F      Threshold confidence untuk label REVIEW (default: 0.20)
+  --review-label STR  Label untuk prediksi low confidence (default: REVIEW)
+  --reports-root DIR  Root folder artefak laporan (default: reports)
   --skip-install      Lewati pip install requirements
 USAGE
       exit 0
@@ -84,8 +102,13 @@ USAGE
   esac
 done
 
+RUN_ID="$(date +%Y%m%d_%H%M%S)"
+RUN_REPORT_DIR="${REPORTS_ROOT}/${RUN_ID}"
+TRAIN_REPORT_DIR="${RUN_REPORT_DIR}/training"
+DEMO_REPORT_DIR="${RUN_REPORT_DIR}/demo"
+
 echo "[1/6] Persiapan direktori"
-mkdir -p data models bin
+mkdir -p data models bin "$TRAIN_REPORT_DIR" "$DEMO_REPORT_DIR"
 
 if [[ ! -d .venv ]]; then
   echo "[2/6] Membuat virtual environment"
@@ -135,7 +158,20 @@ scrape_nvd_with_retry() {
 echo "[5/6] Scrape NVD + weak labeling + training"
 scrape_nvd_with_retry
 .venv/bin/python bootstrap_labels.py --input "$RAW_DATA_PATH" --output "$LABELED_DATA_PATH"
-.venv/bin/python train_model.py --dataset "$LABELED_DATA_PATH" --model-out "$MODEL_PATH"
+.venv/bin/python train_model.py \
+  --dataset "$LABELED_DATA_PATH" \
+  --model-out "$MODEL_PATH" \
+  --report-dir "$TRAIN_REPORT_DIR"
 
 echo "[6/6] Demo pipeline inferensi"
-./go-cve-scraper --limit "$DEMO_LIMIT" | .venv/bin/python classifier.py --model "$MODEL_PATH" --format table
+./go-cve-scraper --limit "$DEMO_LIMIT" \
+  | .venv/bin/python classifier.py \
+      --model "$MODEL_PATH" \
+      --format table \
+      --min-margin "$MIN_MARGIN" \
+      --review-label "$REVIEW_LABEL" \
+      --save-jsonl "$DEMO_REPORT_DIR/predictions.jsonl" \
+      --save-csv "$DEMO_REPORT_DIR/predictions.csv"
+
+echo "[report] training: $TRAIN_REPORT_DIR"
+echo "[report] demo:     $DEMO_REPORT_DIR"

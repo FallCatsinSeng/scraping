@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import pathlib
 import sys
 from typing import Any, Dict, List, Tuple
 
@@ -24,6 +26,7 @@ LABEL_COLOR = {
     "XSS": "bold magenta",
     "PrivEsc": "bold cyan",
     "DDoS": "bold white on red",
+    "REVIEW": "bold black on yellow",
 }
 
 
@@ -53,6 +56,27 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=120,
         help="Panjang ringkasan deskripsi untuk mode table",
+    )
+    parser.add_argument(
+        "--min-margin",
+        type=float,
+        default=0.0,
+        help="Threshold margin confidence. Di bawah ini akan ditandai REVIEW.",
+    )
+    parser.add_argument(
+        "--review-label",
+        default="REVIEW",
+        help="Label untuk prediksi low-confidence",
+    )
+    parser.add_argument(
+        "--save-jsonl",
+        default="",
+        help="Simpan hasil prediksi ke file JSONL",
+    )
+    parser.add_argument(
+        "--save-csv",
+        default="",
+        help="Simpan hasil prediksi ke file CSV",
     )
     return parser.parse_args()
 
@@ -104,6 +128,46 @@ def compute_margin(model: Any, descriptions: List[str]) -> List[float]:
     return margins
 
 
+def save_results_jsonl(path: str, rows: List[Dict[str, Any]]) -> None:
+    out_path = pathlib.Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def save_results_csv(path: str, rows: List[Dict[str, Any]]) -> None:
+    if not rows:
+        return
+    out_path = pathlib.Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    preferred_order = [
+        "cve_id",
+        "published",
+        "cvss_score",
+        "description",
+        "raw_predicted_label",
+        "predicted_label",
+        "margin_score",
+        "is_low_confidence",
+    ]
+    dynamic = []
+    seen = set(preferred_order)
+    for row in rows:
+        for key in row.keys():
+            if key not in seen:
+                dynamic.append(key)
+                seen.add(key)
+
+    fieldnames = [name for name in preferred_order if any(name in row for row in rows)] + dynamic
+
+    with out_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def render_table(rows: List[Dict[str, Any]], max_len: int) -> None:
     if Console is None or Table is None:
         for i, row in enumerate(rows, start=1):
@@ -140,6 +204,9 @@ def render_table(rows: List[Dict[str, Any]], max_len: int) -> None:
 
 def main() -> int:
     args = parse_args()
+    if args.min_margin < 0:
+        print("error: --min-margin tidak boleh negatif", file=sys.stderr)
+        return 1
 
     try:
         model = joblib.load(args.model)
@@ -171,14 +238,19 @@ def main() -> int:
         print("error: tidak ada input valid dari stdin", file=sys.stderr)
         return 1
 
-    predictions = model.predict(descriptions).tolist()
+    raw_predictions = model.predict(descriptions).tolist()
     margins = compute_margin(model, descriptions)
 
     results: List[Dict[str, Any]] = []
-    for rec, label, margin in zip(records, predictions, margins):
+    for rec, raw_label, margin in zip(records, raw_predictions, margins):
+        low_conf = float(margin) < args.min_margin
+        final_label = args.review_label if low_conf else str(raw_label)
+
         enriched = dict(rec)
-        enriched["predicted_label"] = str(label)
+        enriched["raw_predicted_label"] = str(raw_label)
+        enriched["predicted_label"] = final_label
         enriched["margin_score"] = float(margin)
+        enriched["is_low_confidence"] = bool(low_conf)
         results.append(enriched)
 
     if args.format == "jsonl":
@@ -186,6 +258,14 @@ def main() -> int:
             print(json.dumps(row, ensure_ascii=False))
     else:
         render_table(results, max_len=args.max_description_len)
+
+    if args.save_jsonl:
+        save_results_jsonl(args.save_jsonl, results)
+        print(f"[saved] jsonl -> {args.save_jsonl}", file=sys.stderr)
+
+    if args.save_csv:
+        save_results_csv(args.save_csv, results)
+        print(f"[saved] csv   -> {args.save_csv}", file=sys.stderr)
 
     return 0
 
